@@ -221,6 +221,19 @@ jobs:
             test ! -e /usr/local/bin/gosu
           '
 
+      - name: Verify security updates in both final images
+        run: |
+          set -euo pipefail
+          for image in "$CI_IMAGE" "$DB_CI_IMAGE"; do
+            docker run --rm --network none --entrypoint sh \
+              -v "$GITHUB_WORKSPACE/docker/security-packages.sh:/tmp/security-packages.sh:ro" \
+              "$image" -ceu '
+                test ! -e /fixes
+                if command -v abuild || command -v gcc; then exit 1; fi
+                sh /tmp/security-packages.sh verify
+              '
+          done
+
       - name: Verify GIF conversion in the final runtime
         run: |
           docker run --rm --network none --entrypoint sh "$CI_IMAGE" -ceu '
@@ -264,6 +277,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/trivy-cache" "$RUNNER_TEMP/evidence"
+          # Collect both reports even when the first image fails its scan.
+          result=0
           docker run --rm \
             -v /var/run/docker.sock:/var/run/docker.sock \
             -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" \
@@ -272,7 +287,7 @@ jobs:
             --pkg-types os,library \
             --severity HIGH,CRITICAL \
             --exit-code 1 \
-            "$CI_IMAGE"
+            "$CI_IMAGE" || result=1
 
           docker run --rm \
             -v /var/run/docker.sock:/var/run/docker.sock \
@@ -305,7 +320,7 @@ jobs:
             --exit-code 1 \
             --format json \
             --output /evidence/trivy-postgres.json \
-            "$DB_CI_IMAGE"
+            "$DB_CI_IMAGE" || result=1
 
           docker run --rm \
             -v /var/run/docker.sock:/var/run/docker.sock \
@@ -315,6 +330,7 @@ jobs:
             --format cyclonedx \
             --output /evidence/sbom-postgres.cdx.json \
             "$DB_CI_IMAGE"
+          exit "$result"
 
       - name: Upload security evidence
         if: always()

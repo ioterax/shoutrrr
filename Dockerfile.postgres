@@ -5,7 +5,7 @@ ARG POSTGRES_IMAGE=postgres:18-alpine@sha256:d3e1620b530c944afa6e887d22eb899824d
 # The official entrypoint only needs gosu when it starts as root. Compose runs
 # this local/self-hosting database directly as the image's postgres user, so the
 # vulnerable build-time gosu binary can be removed completely.
-FROM ${POSTGRES_IMAGE}
+FROM ${POSTGRES_IMAGE} AS postgres-base
 
 USER root
 ARG SECURITY_REFRESH=unversioned
@@ -16,5 +16,14 @@ RUN test -n "$SECURITY_REFRESH" \
       'libssl3>=3.5.8-r0' \
     && rm -f /usr/local/bin/gosu \
     && test ! -e /usr/local/bin/gosu
+
+FROM postgres-base AS security-packages
+RUN --mount=type=bind,source=docker/security-packages.sh,target=/tmp/security-packages.sh \
+    --mount=type=tmpfs,target=/home sh /tmp/security-packages.sh build
+
+FROM postgres-base
+RUN --network=none --mount=from=security-packages,source=/fixes,target=/fixes \
+    --mount=type=bind,source=docker/security-packages.sh,target=/tmp/security-packages.sh \
+    sh /tmp/security-packages.sh install
 
 USER postgres

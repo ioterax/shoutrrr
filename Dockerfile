@@ -7,7 +7,7 @@ ARG BUN_IMAGE=oven/bun@sha256:5ff609364c049b54eb0ff560ec96319729a972078ef2c755d7
 
 # Build the common production PHP runtime once. Build dependencies installed by
 # install-php-extensions are removed by that tool before this stage is copied.
-FROM ${FRANKENPHP_RUNTIME_IMAGE} AS php-runtime
+FROM ${FRANKENPHP_RUNTIME_IMAGE} AS php-base
 
 USER root
 ARG SECURITY_REFRESH=unversioned
@@ -27,6 +27,15 @@ RUN test -n "$SECURITY_REFRESH" \
     && php -m | grep -Fx pcntl \
     && php -m | grep -Fx pdo_pgsql \
     && php -m | grep -Fx redis
+
+FROM php-base AS security-packages
+RUN --mount=type=bind,source=docker/security-packages.sh,target=/tmp/security-packages.sh \
+    --mount=type=tmpfs,target=/home sh /tmp/security-packages.sh build
+
+FROM php-base AS php-runtime
+RUN --network=none --mount=from=security-packages,source=/fixes,target=/fixes \
+    --mount=type=bind,source=docker/security-packages.sh,target=/tmp/security-packages.sh \
+    sh /tmp/security-packages.sh install
 
 COPY --chmod=644 docker/php-production.ini /usr/local/etc/php/conf.d/zz-shoutrrr-production.ini
 
