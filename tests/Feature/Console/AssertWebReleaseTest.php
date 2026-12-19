@@ -22,14 +22,14 @@ it('accepts the applied manifest and reads the database without writes', functio
     }
 });
 
-it('rejects invalid or different migration manifests before querying the database', function (string $manifest): void {
+it('rejects invalid or different migration manifests before querying the database', function (string|int $manifest): void {
     DB::enableQueryLog();
     DB::flushQueryLog();
 
     $this->artisan('production:assert-web-release', ['manifest' => $manifest])->assertFailed();
 
     expect(DB::getQueryLog())->toBeEmpty();
-})->with(['invalid', '', str_repeat('0', 64)]);
+})->with(['invalid', '', 42, str_repeat('0', 64)]);
 
 it('rejects pending migrations without applying them', function (): void {
     $migration = DB::table('migrations')->value('migration');

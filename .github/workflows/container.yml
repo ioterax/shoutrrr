@@ -20,8 +20,16 @@ env:
 
 jobs:
   runtime:
-    name: Minimal runtime and vulnerability gate
-    runs-on: ubuntu-24.04
+    name: Verify runtime on linux/${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -161,15 +169,15 @@ jobs:
           context: .
           file: ./Dockerfile
           load: true
-          platforms: linux/amd64
+          platforms: linux/${{ matrix.arch }}
           tags: ${{ env.CI_IMAGE }}
           build-args: |
             APP_VERSION=ci-${{ github.sha }}
             BUILD_DATE=1970-01-01T00:00:00Z
             SECURITY_REFRESH=ci-${{ github.event.pull_request.head.sha || github.sha }}
             VCS_REF=${{ github.event.pull_request.head.sha || github.sha }}
-          cache-from: type=gha,scope=runtime-amd64
-          cache-to: type=gha,scope=runtime-amd64,mode=max
+          cache-from: type=gha,scope=runtime-${{ matrix.arch }}
+          cache-to: type=gha,scope=runtime-${{ matrix.arch }},mode=max
           provenance: false
 
       - name: Build the Compose PostgreSQL companion
@@ -178,12 +186,12 @@ jobs:
           context: .
           file: ./Dockerfile.postgres
           load: true
-          platforms: linux/amd64
+          platforms: linux/${{ matrix.arch }}
           tags: ${{ env.DB_CI_IMAGE }}
           build-args: |
             SECURITY_REFRESH=ci-${{ github.event.pull_request.head.sha || github.sha }}
-          cache-from: type=gha,scope=postgres-amd64
-          cache-to: type=gha,scope=postgres-amd64,mode=max
+          cache-from: type=gha,scope=postgres-${{ matrix.arch }}
+          cache-to: type=gha,scope=postgres-${{ matrix.arch }},mode=max
           provenance: false
 
       - name: Assert runtime contents and size
@@ -211,6 +219,17 @@ jobs:
           docker run --rm --entrypoint sh "$DB_CI_IMAGE" -ceu '
             test "$(id -u)" = 70
             test ! -e /usr/local/bin/gosu
+          '
+
+      - name: Verify GIF conversion in the final runtime
+        run: |
+          docker run --rm --network none --entrypoint sh "$CI_IMAGE" -ceu '
+            ffmpeg -v error -f lavfi -i color=c=black:s=16x16:d=1 /tmp/input.gif
+            ffmpeg -v error -i /tmp/input.gif -an -movflags +faststart \
+              -pix_fmt yuv420p -c:v libx264 -preset veryfast /tmp/output.mp4
+            format="$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,pix_fmt \
+              -of csv=p=0 /tmp/output.mp4)"
+            test "$format" = "h264,yuv420p"
           '
 
       - name: Verify production optimization in the final runtime
@@ -301,7 +320,19 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: container-security-${{ github.sha }}
+          name: container-security-${{ matrix.arch }}-${{ github.sha }}
           path: ${{ runner.temp }}/evidence
           if-no-files-found: warn
           retention-days: 30
+
+  # Keep the protected branch check stable across the two native builds.
+  runtime-gate:
+    name: Minimal runtime and vulnerability gate
+    needs: runtime
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require both architecture checks
+        env:
+          RESULT: ${{ needs.runtime.result }}
+        run: test "$RESULT" = success

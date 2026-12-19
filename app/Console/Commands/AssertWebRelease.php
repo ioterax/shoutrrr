@@ -15,9 +15,9 @@ class AssertWebRelease extends Command
 
     public function handle(MigrationManifest $manifest): int
     {
-        $expected = (string) $this->argument('manifest');
+        $expected = $this->argument('manifest');
 
-        if (! app()->isProduction() || ! preg_match('/\A[0-9a-f]{64}\z/', $expected)) {
+        if (! app()->isProduction() || ! is_string($expected) || ! preg_match('/\A[0-9a-f]{64}\z/', $expected)) {
             $this->error('A production environment and a valid migration manifest are required.');
 
             return self::FAILURE;
