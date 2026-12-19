@@ -25,8 +25,14 @@ class LinkedInOrgLookup extends Command
             return self::FAILURE;
         }
 
-        $reference = (string) $this->argument('reference');
-        $result = $resolver->resolve($account, $reference);
+        $reference = $this->argument('reference');
+        if (! is_string($reference) && ! is_int($reference)) {
+            $this->error('Provide a LinkedIn organization reference or numeric ID.');
+
+            return self::FAILURE;
+        }
+
+        $result = $resolver->resolve($account, (string) $reference);
 
         if ($result->error !== null) {
             $this->error($result->error);

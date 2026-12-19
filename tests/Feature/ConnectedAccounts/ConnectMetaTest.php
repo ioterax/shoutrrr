@@ -198,6 +198,9 @@ test('store rejects instagram for a page with no linked instagram account', func
 });
 
 test('store creates a facebook connected account now that facebook is launched', function () {
+    Http::preventStrayRequests();
+    Http::fake(['https://graph.facebook.com/*/PAGE1/conversations*' => Http::response(['data' => []])]);
+
     expect(Platform::launchedMetaGraphPlatforms())->toBe([Platform::Facebook, Platform::Instagram]);
 
     metaOwnerActingIn();
@@ -227,6 +230,9 @@ test('store creates a facebook connected account now that facebook is launched',
 });
 
 test('store creates an instagram connected account now that instagram is launched', function () {
+    Http::preventStrayRequests();
+    Http::fake(['https://graph.facebook.com/*/IG1/conversations*' => Http::response(['data' => []])]);
+
     expect(Platform::launchedMetaGraphPlatforms())->toBe([Platform::Facebook, Platform::Instagram]);
 
     metaOwnerActingIn();
