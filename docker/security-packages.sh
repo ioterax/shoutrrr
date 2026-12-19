@@ -57,7 +57,8 @@ test "$(apk --print-arch)" = aarch64
 # sources against each pinned APKBUILD and signs the packages and local index.
 # abuild resolves build dependencies from the cached distribution indexes.
 apk add --update-cache alpine-sdk curl
-curl -fsSL --retry 3 "https://codeload.github.com/alpinelinux/aports/tar.gz/$revision" -o /tmp/aports.tar.gz
+curl -fsS --proto '=https' --retry 3 \
+    "https://codeload.github.com/alpinelinux/aports/tar.gz/$revision" -o /tmp/aports.tar.gz
 echo "$checksum  /tmp/aports.tar.gz" | sha256sum -c -
 adduser -D -G abuild builder
 mkdir /fixes/keys
