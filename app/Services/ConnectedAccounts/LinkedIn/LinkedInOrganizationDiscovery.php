@@ -56,6 +56,7 @@ class LinkedInOrganizationDiscovery
                     ->timeout(5)
                     ->connectTimeout(3)
                     ->withToken($accessToken)
+                    ->withoutRedirecting()
                     ->withHeaders($this->headers())
                     ->acceptJson()
                     ->get(self::ACLS_URL, [
@@ -79,7 +80,9 @@ class LinkedInOrganizationDiscovery
                 // Paginated responses use `organizationTarget`; non-paginated use `organization`.
                 $urn = (string) ($element['organizationTarget'] ?? $element['organization'] ?? '');
 
-                if ($urn !== '') {
+                if (($element['role'] ?? 'ADMINISTRATOR') === 'ADMINISTRATOR'
+                    && ($element['state'] ?? 'APPROVED') === 'APPROVED'
+                    && preg_match('/^urn:li:organization:[1-9][0-9]*$/D', $urn)) {
                     $urns[] = $urn;
                 }
             }
@@ -108,6 +111,7 @@ class LinkedInOrganizationDiscovery
                 ->timeout(5)
                 ->connectTimeout(3)
                 ->withToken($accessToken)
+                ->withoutRedirecting()
                 ->withHeaders($this->headers())
                 ->acceptJson()
                 ->get(self::ORGANIZATIONS_URL, ['ids' => 'List('.implode(',', $ids).')']);
@@ -129,6 +133,10 @@ class LinkedInOrganizationDiscovery
             }
 
             $result = (array) $results[$id];
+            if ((string) ($result['id'] ?? $id) !== $id) {
+                continue;
+            }
+
             $organizations[] = new LinkedInOrganization(
                 id: $id,
                 urn: 'urn:li:organization:'.$id,

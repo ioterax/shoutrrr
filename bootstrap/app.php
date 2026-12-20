@@ -1,5 +1,6 @@
 <?php
 
+use App\Exceptions\PageConnectionException;
 use App\Http\Controllers\Uploads\StreamedUploadController;
 use App\Http\Middleware\CaptureMcpWorkspaceSelection;
 use App\Http\Middleware\EnsureConversationSupportsDirectMessageMedia;
@@ -74,6 +75,10 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        $exceptions->dontReport([PageConnectionException::class]);
+        $exceptions->render(fn (PageConnectionException $failure) => redirect()->route('accounts.index')
+            ->with('error', __($failure->localizationKey, $failure->arguments)));
+
         // Report unhandled exceptions to Sentry. No-op unless a DSN is set, so
         // self-hosted instances without Sentry are unaffected.
         Integration::handles($exceptions);

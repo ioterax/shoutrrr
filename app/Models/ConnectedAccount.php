@@ -229,6 +229,11 @@ class ConnectedAccount extends Model
             && (bool) ($this->capabilities['auto_repost']['enabled'] ?? false);
     }
 
+    public function usesOrganizationClient(): bool
+    {
+        return $this->isLinkedInOrganization() && ($this->capabilities['organization_client'] ?? false) === true;
+    }
+
     /**
      * Whether this account is a LinkedIn Page (Organization) rather than a
      * personal member profile. Encoded in `capabilities` (matching the Meta

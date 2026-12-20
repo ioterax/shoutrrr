@@ -50,6 +50,11 @@ return [
         'bearer_token' => env('X_BEARER_TOKEN'),
     ],
 
+    'organization-pages' => [
+        'client_id' => env('LINKEDIN_PAGES_CLIENT_ID'),
+        'client_secret' => env('LINKEDIN_PAGES_CLIENT_SECRET'),
+    ],
+
     'linkedin-openid' => [
         'client_id' => env('LINKEDIN_CLIENT_ID'),
         'client_secret' => env('LINKEDIN_CLIENT_SECRET'),
