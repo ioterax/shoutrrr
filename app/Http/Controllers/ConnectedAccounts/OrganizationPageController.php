@@ -54,7 +54,7 @@ final class OrganizationPageController extends Controller
         return redirect()->away($this->authorization->url($nonce));
     }
 
-    public function callback(Request $request): Response
+    public function callback(Request $request): RedirectResponse
     {
         $this->authorizeManager($request);
 
@@ -66,17 +66,25 @@ final class OrganizationPageController extends Controller
 
         $grant = $this->authorization->exchange($code);
         $pages = $this->authorization->pages($grant['token'], $context['target']);
-        $nonce = $this->remember($request, self::PICKER, [
+        $this->remember($request, self::PICKER, [
             'grant' => $grant,
-            'ids' => array_column($pages, 'id'),
+            'pages' => $pages,
             'target' => $context['target'],
         ]);
 
+        return redirect()->route('accounts.pages.selection');
+    }
+
+    public function selection(Request $request): Response
+    {
+        $this->authorizeManager($request);
+        $selection = $this->readContext($request, self::PICKER, consume: false);
+
         return Inertia::render('accounts/connect-linkedin', [
-            'organizations' => $pages,
+            'organizations' => $selection['data']['pages'],
             'person' => null,
             'pageSelection' => [
-                'nonce' => $nonce,
+                'nonce' => $selection['nonce'],
                 'title' => __('pages.title'),
                 'hint' => __('pages.hint'),
                 'submit' => __('pages.submit'),
@@ -91,20 +99,18 @@ final class OrganizationPageController extends Controller
 
         $context = $this->consume($request, self::PICKER, $request->input('nonce'));
         $grant = $context['grant'];
+        $eligible = array_column($context['pages'], 'id');
         $ids = $request->input('pages');
-        if (! is_array($ids) || ! array_is_list($ids) || $ids === [] || count($ids) > count($context['ids'])) {
+        if (! is_array($ids) || ! array_is_list($ids) || $ids === [] || count($ids) > count($eligible)) {
             throw new PageConnectionException('invalid');
         }
         foreach ($ids as $id) {
-            if (! is_string($id) || ! in_array($id, $context['ids'], true)) {
+            if (! is_string($id) || ! in_array($id, $eligible, true)) {
                 throw new PageConnectionException('invalid');
             }
         }
         if (count(array_unique($ids)) !== count($ids)) {
             throw new PageConnectionException('invalid');
-        }
-        if ($grant['expires'] <= now()->getTimestamp()) {
-            throw new PageConnectionException('expired');
         }
 
         $pages = collect($this->authorization->pages($grant['token'], $context['target']))->keyBy('id');
@@ -140,20 +146,43 @@ final class OrganizationPageController extends Controller
     /** @return array<string, mixed> */
     private function consume(Request $request, string $key, mixed $nonce): array
     {
-        $sealed = $request->session()->pull($key);
+        $context = $this->readContext($request, $key, consume: true);
+        if (! is_string($nonce) || ! hash_equals($context['nonce'], $nonce)) {
+            throw new PageConnectionException('expired');
+        }
+
+        return $context['data'];
+    }
+
+    /** @return array{nonce: string, data: array<string, mixed>} */
+    private function readContext(Request $request, string $key, bool $consume): array
+    {
+        $session = $request->session();
+        $sealed = $consume ? $session->pull($key) : $session->get($key);
         try {
             $context = is_string($sealed) ? Crypt::decrypt($sealed) : null;
         } catch (DecryptException) {
             $context = null;
         }
-        if (! is_array($context) || ! is_string($nonce) || ! hash_equals($context['nonce'], $nonce)
-            || $context['until'] <= now()->getTimestamp()
-            || $context['actor'] !== $request->user()->getKey()
-            || $context['workspace'] !== Context::get('workspace_id')
-            || $context['client'] !== config('services.organization-pages.client_id')) {
+
+        $now = now()->getTimestamp();
+        if (! is_array($context)
+            || ! is_string($context['nonce'] ?? null)
+            || ! is_array($context['data'] ?? null)
+            || ($context['until'] ?? 0) <= $now
+            || ($context['actor'] ?? null) !== $request->user()->getKey()
+            || ($context['workspace'] ?? null) !== Context::get('workspace_id')
+            || ($context['client'] ?? null) !== config('services.organization-pages.client_id')) {
+            $session->forget($key);
             throw new PageConnectionException('expired');
         }
 
-        return $context['data'];
+        $data = $context['data'];
+        if ($key === self::PICKER && (! is_array($data['pages'] ?? null) || ($data['grant']['expires'] ?? 0) <= $now)) {
+            $session->forget($key);
+            throw new PageConnectionException('expired');
+        }
+
+        return ['nonce' => $context['nonce'], 'data' => $data];
     }
 }

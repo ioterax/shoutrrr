@@ -70,6 +70,11 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
         ->middleware('throttle:10,1')
         ->name('accounts.linkedin.store');
 
+    Route::get('accounts/organization-pages/select', [OrganizationPageController::class, 'selection'])
+        ->middleware('throttle:10,1,organization-page-selection')
+        ->block(60, 10)
+        ->name('accounts.pages.selection');
+
     Route::controller(OrganizationPageController::class)->middleware('throttle:10,1')->group(function (): void {
         Route::get('accounts/connect/organization-pages', 'redirect')->block(60, 10)->name('accounts.pages.redirect');
         Route::get('accounts/callback/organization-pages', 'callback')->block(60, 10)->name('accounts.pages.callback');

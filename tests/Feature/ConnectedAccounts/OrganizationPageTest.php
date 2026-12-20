@@ -9,6 +9,7 @@ use App\Models\WorkspaceMembership;
 use App\Services\Publishing\TokenManager;
 use App\Support\InstanceSettings;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
 use Inertia\Testing\AssertableInertia;
 
@@ -63,14 +64,80 @@ function fakePageConsent(array $token = [], ?array $acls = null): void
 function pagePicker(?string $account = null): string
 {
     $state = pageConsentState($account);
-    $response = test()->get(route('accounts.pages.callback', ['state' => $state, 'code' => 'short-code']))
-        ->assertOk()->assertDontSee('page-bearer')->assertDontSee('page-refresh')
+    test()->get(route('accounts.pages.callback', ['state' => $state, 'code' => 'short-code']))
+        ->assertRedirect(route('accounts.pages.selection'));
+    $response = test()->get(route('accounts.pages.selection'))
+        ->assertOk()->assertDontSee('short-code')->assertDontSee($state)
+        ->assertDontSee('page-bearer')->assertDontSee('page-refresh')
         ->assertInertia(fn (AssertableInertia $page) => $page->component('accounts/connect-linkedin')
             ->where('person', null)->has('organizations', $account ? 1 : 2)
             ->has('pageSelection.nonce')->where('pageSelection.title', __('pages.title')));
 
     return $response->inertiaProps('pageSelection.nonce');
 }
+
+test('deferred sidebar data and reloads leave the original page selection usable', function () {
+    ownerActingIn();
+    fakePageConsent();
+    $callback = route('accounts.pages.callback', ['state' => pageConsentState(), 'code' => 'one-time-code']);
+    $this->get($callback)->assertRedirect(route('accounts.pages.selection'));
+    $response = $this->get(route('accounts.pages.selection'))->assertOk();
+    $nonce = $response->inertiaProps('pageSelection.nonce');
+    $response->assertInertia(fn (AssertableInertia $page) => $page
+        ->loadDeferredProps('sidebar', fn (AssertableInertia $reload) => $reload
+            ->component('accounts/connect-linkedin')->has('billing')->missing('pageSelection'))
+        ->reloadOnly(['notifications'], fn (AssertableInertia $reload) => $reload->has('notifications'))
+        ->reload(fn (AssertableInertia $reload) => $reload
+            ->where('pageSelection.nonce', $nonce)->has('organizations', 2)));
+    Http::assertSentCount(3);
+    expect(ConnectedAccount::count())->toBe(0);
+    $this->post(route('accounts.pages.store'), ['nonce' => $nonce, 'pages' => ['103']])
+        ->assertSessionHas('success', __('pages.connected'));
+    expect(ConnectedAccount::sole()->remote_account_id)->toBe('103');
+    $this->get(route('accounts.pages.selection'))->assertRedirect(route('accounts.index'))
+        ->assertSessionHas('error', __('pages.expired'));
+    $this->get($callback)->assertSessionHas('error', __('pages.expired'));
+    Http::assertSentCount(5);
+});
+
+test('reading the picker cannot renew a grant or expose a stale selection', function (string $change) {
+    ownerActingIn();
+    fakePageConsent(['expires_in' => $change === 'grant' ? 120 : 3600]);
+    $nonce = pagePicker();
+    $this->travel(1)->minute();
+    $this->get(route('accounts.pages.selection'))->assertInertia(fn (AssertableInertia $page) => $page
+        ->where('pageSelection.nonce', $nonce));
+
+    match ($change) {
+        'window' => $this->travel(9)->minutes(),
+        'grant' => $this->travel(1)->minute(),
+        'client' => config(['services.organization-pages.client_id' => 'different-client']),
+        'actor' => ownerActingIn(),
+        'replacement' => pageConsentState(),
+        'invalid' => $this->withSession(['accounts.pages.selection' => 'corrupt']),
+    };
+
+    $this->get(route('accounts.pages.selection'))->assertRedirect(route('accounts.index'))
+        ->assertSessionMissing('accounts.pages.selection')->assertSessionHas('error', __('pages.expired'));
+    $this->post(route('accounts.pages.store'), ['nonce' => $nonce, 'pages' => ['103']])
+        ->assertSessionHas('error', __('pages.expired'));
+    Http::assertSentCount(3);
+    expect(ConnectedAccount::withoutGlobalScopes()->count())->toBe(0);
+})->with(['window', 'grant', 'client', 'actor', 'replacement', 'invalid']);
+
+test('incomplete selections from an earlier release fail closed', function (string $field) {
+    ownerActingIn();
+    fakePageConsent();
+    pagePicker();
+    $context = Crypt::decrypt(session('accounts.pages.selection'));
+    data_forget($context, $field);
+    $this->withSession(['accounts.pages.selection' => Crypt::encrypt($context)])
+        ->get(route('accounts.pages.selection'))
+        ->assertRedirect(route('accounts.index'))
+        ->assertSessionMissing('accounts.pages.selection')
+        ->assertSessionHas('error', __('pages.expired'));
+    Http::assertSentCount(3);
+})->with(['nonce', 'data', 'data.pages', 'data.grant.expires']);
 
 test('a separate grant connects only chosen pages and never replaces the personal client', function () {
     [$user, $workspace] = ownerActingIn();
@@ -108,6 +175,7 @@ test('missing or shared credentials hide the pages option and reject direct acce
     $this->get(route('accounts.index'))->assertInertia(fn (AssertableInertia $page) => $page->where('pageConnection', null));
     $this->get(route('accounts.pages.redirect'))->assertNotFound();
     $this->get(route('accounts.pages.callback'))->assertNotFound();
+    $this->get(route('accounts.pages.selection'))->assertNotFound();
     $this->post(route('accounts.pages.store'))->assertNotFound();
     Http::assertNothingSent();
 })->with([null, 'personal-client', '']);
@@ -212,6 +280,7 @@ test('members without account management cannot begin, finish or submit a page g
     $this->actingAs($user->fresh());
     $this->get(route('accounts.pages.redirect'))->assertForbidden();
     $this->get(route('accounts.pages.callback'))->assertForbidden();
+    $this->get(route('accounts.pages.selection'))->assertForbidden();
     $this->post(route('accounts.pages.store'))->assertForbidden();
     Http::assertNothingSent();
 });
