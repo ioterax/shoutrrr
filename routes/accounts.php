@@ -9,6 +9,7 @@ use App\Http\Controllers\ConnectedAccounts\DiscordConnectionController;
 use App\Http\Controllers\ConnectedAccounts\LinkedInPageConnectionController;
 use App\Http\Controllers\ConnectedAccounts\MetaConnectionController;
 use App\Http\Controllers\ConnectedAccounts\OAuthConnectionController;
+use App\Http\Controllers\ConnectedAccounts\OrganizationPageController;
 use App\Http\Controllers\OAuth\BlueskyClientMetadataController;
 use App\Models\ConnectedAccount;
 use Illuminate\Support\Facades\Route;
@@ -68,6 +69,12 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
     Route::post('accounts/connect/linkedin/pages', [LinkedInPageConnectionController::class, 'store'])
         ->middleware('throttle:10,1')
         ->name('accounts.linkedin.store');
+
+    Route::controller(OrganizationPageController::class)->middleware('throttle:10,1')->group(function (): void {
+        Route::get('accounts/connect/organization-pages', 'redirect')->block(60, 10)->name('accounts.pages.redirect');
+        Route::get('accounts/callback/organization-pages', 'callback')->block(60, 10)->name('accounts.pages.callback');
+        Route::post('accounts/connect/organization-pages', 'store')->block(60, 10)->name('accounts.pages.store');
+    });
 
     Route::get('accounts/connect/{platform}', [OAuthConnectionController::class, 'redirect'])
         ->middleware('throttle:10,1')

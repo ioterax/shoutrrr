@@ -12,6 +12,7 @@ use App\Models\ConnectedAccount;
 use App\Services\ConnectedAccounts\AccountConnectionService;
 use App\Services\ConnectedAccounts\BlueskyConnector;
 use App\Services\ConnectedAccounts\DiscordConnector;
+use App\Services\ConnectedAccounts\LinkedIn\PageAuthorization;
 use App\Services\ConnectedAccounts\XAccountCapabilities;
 use App\Services\Publishing\TokenManager;
 use App\Support\InstanceSettings;
@@ -35,7 +36,7 @@ class ConnectedAccountController extends Controller
         private readonly TokenManager $tokens,
     ) {}
 
-    public function index(Request $request): Response
+    public function index(Request $request, PageAuthorization $pages): Response
     {
         $request->user()->can('viewAny', ConnectedAccount::class) ?: abort(403);
         $defaultAccountId = $request->user()->currentWorkspace()->value('default_connected_account_id');
@@ -64,6 +65,7 @@ class ConnectedAccountController extends Controller
                 'x_subscription_label' => $account->xSubscriptionLabel(),
                 'x_subscription_checked_at' => $account->xSubscriptionCheckedAt(),
                 'is_linkedin_page' => $account->isLinkedInOrganization(),
+                'organization_client' => $account->usesOrganizationClient(),
                 'is_default' => $account->id === $defaultAccountId,
                 'disabled' => $account->isDisabled(),
                 'pds_url' => $this->customPdsUrl($account),
@@ -75,6 +77,7 @@ class ConnectedAccountController extends Controller
         return Inertia::render('accounts/index', [
             'accounts' => $accounts,
             'capabilities' => Platform::capabilities(),
+            'pageConnection' => $pages->available() ? __('pages.connect') : null,
             'canManage' => $request->user()->can('create', ConnectedAccount::class),
         ]);
     }
@@ -138,6 +141,10 @@ class ConnectedAccountController extends Controller
             $this->connections->reconnect($account, $data, $request->user());
 
             return redirect()->route('accounts.index')->with('success', 'Account reconnected.');
+        }
+
+        if ($account->usesOrganizationClient()) {
+            return redirect()->route('accounts.pages.redirect', ['account' => $account->id]);
         }
 
         if (! $account->platform->supportsAppPassword()) {

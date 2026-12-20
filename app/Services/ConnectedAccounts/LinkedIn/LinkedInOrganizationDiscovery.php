@@ -56,6 +56,7 @@ class LinkedInOrganizationDiscovery
                     ->timeout(5)
                     ->connectTimeout(3)
                     ->withToken($accessToken)
+                    ->withoutRedirecting()
                     ->withHeaders($this->headers())
                     ->acceptJson()
                     ->get(self::ACLS_URL, [
@@ -69,7 +70,7 @@ class LinkedInOrganizationDiscovery
                 return [];
             }
 
-            if ($response->failed()) {
+            if (! $response->successful()) {
                 return $urns;
             }
 
@@ -77,9 +78,12 @@ class LinkedInOrganizationDiscovery
 
             foreach ($elements as $element) {
                 // Paginated responses use `organizationTarget`; non-paginated use `organization`.
-                $urn = (string) ($element['organizationTarget'] ?? $element['organization'] ?? '');
+                $urn = $element['organizationTarget'] ?? $element['organization'] ?? null;
 
-                if ($urn !== '') {
+                if (($element['role'] ?? null) === 'ADMINISTRATOR'
+                    && ($element['state'] ?? null) === 'APPROVED'
+                    && is_string($urn)
+                    && preg_match('/^urn:li:organization:[1-9][0-9]*$/D', $urn)) {
                     $urns[] = $urn;
                 }
             }
@@ -108,14 +112,16 @@ class LinkedInOrganizationDiscovery
                 ->timeout(5)
                 ->connectTimeout(3)
                 ->withToken($accessToken)
+                ->withoutRedirecting()
                 ->withHeaders($this->headers())
                 ->acceptJson()
-                ->get(self::ORGANIZATIONS_URL, ['ids' => 'List('.implode(',', $ids).')']);
+                // Rest.li 2.0 requires literal list delimiters. All IDs were validated as digits.
+                ->get(self::ORGANIZATIONS_URL.'?ids=List('.implode(',', $ids).')');
         } catch (ConnectionException) {
             return [];
         }
 
-        if ($response->failed()) {
+        if (! $response->successful()) {
             return [];
         }
 
@@ -129,6 +135,10 @@ class LinkedInOrganizationDiscovery
             }
 
             $result = (array) $results[$id];
+            if ((string) ($result['id'] ?? $id) !== $id) {
+                continue;
+            }
+
             $organizations[] = new LinkedInOrganization(
                 id: $id,
                 urn: 'urn:li:organization:'.$id,

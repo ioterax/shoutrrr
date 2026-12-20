@@ -99,3 +99,16 @@ it('rejects Cloud Run overrides that could bypass the startup gates', function (
     'multiple containers' => [[['name' => 'shoutrrr'], ['name' => 'sidecar']], false],
     'no containers' => [[], false],
 ]);
+
+it('keeps the page credential pair separate from the personal client in deployment', function (): void {
+    $job = Yaml::parseFile(base_path('.github/workflows/deploy.yml'))['jobs']['deploy'];
+    $scripts = implode("\n", array_column($job['steps'], 'run'));
+    foreach (['ID', 'SECRET'] as $part) {
+        $key = 'LINKEDIN_PAGES_CLIENT_'.$part.'_VERSION';
+        expect($job['env'][$key])->toBe('$'.'{{ vars.SHOUTRRR_'.$key.' }}');
+    }
+    expect($scripts)->toContain('"$LINKEDIN_PAGES_CLIENT_ID_VERSION:$LINKEDIN_PAGES_CLIENT_SECRET_VERSION"')
+        ->toContain('LINKEDIN_PAGES_CLIENT_ID shoutrrr-linkedin-pages-client-id "$LINKEDIN_PAGES_CLIENT_ID_VERSION"')
+        ->toContain('LINKEDIN_PAGES_CLIENT_SECRET shoutrrr-linkedin-pages-client-secret "$LINKEDIN_PAGES_CLIENT_SECRET_VERSION"')
+        ->toContain('LINKEDIN_CLIENT_ID shoutrrr-linkedin-client-id "$LINKEDIN_CLIENT_ID_VERSION"');
+});

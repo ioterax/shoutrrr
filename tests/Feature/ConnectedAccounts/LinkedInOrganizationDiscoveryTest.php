@@ -39,7 +39,7 @@ test('returns an empty list when the acl call is forbidden', function () {
 test('drops organizations whose lookup was not authorized', function () {
     Http::fake([
         'https://api.linkedin.com/rest/organizationAcls*' => Http::response([
-            'elements' => [['organizationTarget' => 'urn:li:organization:2414183']],
+            'elements' => [['organizationTarget' => 'urn:li:organization:2414183', 'role' => 'ADMINISTRATOR', 'state' => 'APPROVED']],
         ]),
         'https://api.linkedin.com/rest/organizations*' => Http::response([
             'results' => [
