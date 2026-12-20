@@ -34,6 +34,29 @@ function account(overrides: Partial<Account>): Account {
 }
 
 describe('reconnectOAuthUrl', () => {
+    it('reconnects a dedicated page with the original account id', () => {
+        expect(
+            reconnectOAuthUrl(
+                account({
+                    platform: 'linkedin',
+                    is_linkedin_page: true,
+                    organization_client: true,
+                }),
+            ),
+        ).toBe('/accounts/connect/organization-pages?account=1');
+    });
+
+    it('preserves the original grant for legacy pages', () => {
+        expect(
+            reconnectOAuthUrl(
+                account({
+                    platform: 'linkedin',
+                    is_linkedin_page: true,
+                }),
+            ),
+        ).toBe('/accounts/connect/linkedin');
+    });
+
     it('uses the dedicated Bluesky OAuth route, prefilling the handle as identifier', () => {
         expect(
             reconnectOAuthUrl(

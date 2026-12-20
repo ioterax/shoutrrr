@@ -1,8 +1,9 @@
-import { Head, router } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 
 import ConnectedAccountController from '@/actions/App/Http/Controllers/ConnectedAccounts/ConnectedAccountController';
 import LinkedInPageConnectionController from '@/actions/App/Http/Controllers/ConnectedAccounts/LinkedInPageConnectionController';
+import OrganizationPageController from '@/actions/App/Http/Controllers/ConnectedAccounts/OrganizationPageController';
 import Heading from '@/components/common/heading';
 import { PlatformGlyph } from '@/components/common/platform-glyph';
 import { Button } from '@/components/ui/button';
@@ -24,10 +25,26 @@ type LinkedInOrganization = {
 
 type Selection = { type: 'person' } | { type: 'organization'; id: string };
 
-type Props = { person: LinkedInPerson; organizations: LinkedInOrganization[] };
+type Props = {
+    person: LinkedInPerson | null;
+    organizations: LinkedInOrganization[];
+    pageSelection?: {
+        nonce: string;
+        title: string;
+        hint: string;
+        submit: string;
+        cancel: string;
+    };
+};
 
-export default function ConnectLinkedIn({ person, organizations }: Props) {
-    const [personChecked, setPersonChecked] = useState(true);
+export default function ConnectLinkedIn({
+    person,
+    organizations,
+    pageSelection,
+}: Props) {
+    const [personChecked, setPersonChecked] = useState(
+        person !== null && !pageSelection,
+    );
     const [checkedOrgs, setCheckedOrgs] = useState<Record<string, boolean>>({});
     const [processing, setProcessing] = useState(false);
 
@@ -40,8 +57,17 @@ export default function ConnectLinkedIn({ person, organizations }: Props) {
 
     const submit = () => {
         router.post(
-            LinkedInPageConnectionController.store.url(),
-            { selected: selection },
+            pageSelection
+                ? OrganizationPageController.store.url()
+                : LinkedInPageConnectionController.store.url(),
+            pageSelection
+                ? {
+                      nonce: pageSelection.nonce,
+                      pages: organizations
+                          .filter((org) => checkedOrgs[org.id])
+                          .map((org) => org.id),
+                  }
+                : { selected: selection },
             {
                 onStart: () => setProcessing(true),
                 onFinish: () => setProcessing(false),
@@ -51,29 +77,36 @@ export default function ConnectLinkedIn({ person, organizations }: Props) {
 
     return (
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 pt-6 pb-16 sm:px-6">
-            <Head title="Connect LinkedIn" />
+            <Head title={pageSelection?.title ?? 'Connect LinkedIn'} />
             <Heading
-                title="Choose what to connect"
-                description="Connect your personal LinkedIn profile and any Pages you administer to this workspace."
+                title={pageSelection?.title ?? 'Choose what to connect'}
+                description={
+                    pageSelection?.hint ??
+                    'Connect your personal LinkedIn profile and any Pages you administer to this workspace.'
+                }
             />
             <div className="flex flex-col gap-4">
-                <label className="flex items-center gap-3 rounded-xl border p-4">
-                    <Checkbox
-                        checked={personChecked}
-                        onCheckedChange={(c) => setPersonChecked(c === true)}
-                    />
-                    <PlatformGlyph
-                        platform="linkedin"
-                        size={16}
-                        className="size-4"
-                    />
-                    <span className="font-medium">
-                        {person.displayName ?? person.handle}
-                    </span>
-                    <span className="text-sm text-muted-foreground">
-                        Personal profile
-                    </span>
-                </label>
+                {person && !pageSelection && (
+                    <label className="flex items-center gap-3 rounded-xl border p-4">
+                        <Checkbox
+                            checked={personChecked}
+                            onCheckedChange={(c) =>
+                                setPersonChecked(c === true)
+                            }
+                        />
+                        <PlatformGlyph
+                            platform="linkedin"
+                            size={16}
+                            className="size-4"
+                        />
+                        <span className="font-medium">
+                            {person.displayName ?? person.handle}
+                        </span>
+                        <span className="text-sm text-muted-foreground">
+                            Personal profile
+                        </span>
+                    </label>
+                )}
 
                 {organizations.map((org) => (
                     <label
@@ -96,7 +129,7 @@ export default function ConnectLinkedIn({ person, organizations }: Props) {
                         />
                         <span className="font-medium">{org.name}</span>
                         <span className="text-sm text-muted-foreground">
-                            Page
+                            {pageSelection ? org.vanityName : 'Page'}
                         </span>
                     </label>
                 ))}
@@ -107,8 +140,16 @@ export default function ConnectLinkedIn({ person, organizations }: Props) {
                     disabled={selection.length === 0 || processing}
                     className="w-full sm:w-auto"
                 >
-                    Connect selected
+                    {pageSelection?.submit ?? 'Connect selected'}
                 </Button>
+                {pageSelection && (
+                    <Link
+                        href={ConnectedAccountController.index.url()}
+                        className="text-center text-sm underline"
+                    >
+                        {pageSelection.cancel}
+                    </Link>
+                )}
             </div>
         </div>
     );

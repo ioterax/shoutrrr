@@ -132,6 +132,7 @@ COPY --chown=www-data:www-data config ./config
 COPY --chown=www-data:www-data database ./database
 COPY --chown=www-data:www-data public ./public
 COPY --chown=www-data:www-data resources/views ./resources/views
+COPY --chown=www-data:www-data resources/lang ./resources/lang
 COPY --chown=www-data:www-data routes ./routes
 COPY --chown=www-data:www-data storage ./storage
 COPY --from=vendor --chown=www-data:www-data /var/www/html/vendor ./vendor

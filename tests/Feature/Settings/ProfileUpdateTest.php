@@ -4,6 +4,10 @@ use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 
+test('settings keeps the authenticated profile redirect for every method', function (string $method) {
+    $this->actingAs(User::factory()->create())->call($method, '/settings')->assertRedirect('/settings/profile');
+})->with(['GET', 'POST', 'QUERY']);
+
 test('profile page is displayed', function () {
     $user = User::factory()->create();
 

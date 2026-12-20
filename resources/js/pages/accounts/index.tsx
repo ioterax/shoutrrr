@@ -4,11 +4,14 @@ import { useState } from 'react';
 import BlueskyOAuthController from '@/actions/App/Http/Controllers/ConnectedAccounts/BlueskyOAuthController';
 import ConnectedAccountController from '@/actions/App/Http/Controllers/ConnectedAccounts/ConnectedAccountController';
 import OAuthConnectionController from '@/actions/App/Http/Controllers/ConnectedAccounts/OAuthConnectionController';
+import OrganizationPageController from '@/actions/App/Http/Controllers/ConnectedAccounts/OrganizationPageController';
 import { AccountCard } from '@/components/accounts/account-card';
 import { ConnectButtons } from '@/components/accounts/connect-buttons';
 import type { Account, Capability } from '@/components/accounts/types';
 import Heading from '@/components/common/heading';
+import { PlatformGlyph } from '@/components/common/platform-glyph';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { buttonVariants } from '@/components/ui/button';
 import {
     Empty,
     EmptyDescription,
@@ -28,6 +31,12 @@ export const ACCOUNT_GRID_CLASS = 'grid grid-cols-1 gap-4 lg:grid-cols-2';
  * authorization server instead of falling back to the bsky.social default.
  */
 export function reconnectOAuthUrl(account: Account): string {
+    if (account.organization_client) {
+        return OrganizationPageController.redirect.url({
+            query: { account: account.id },
+        });
+    }
+
     if (account.platform !== 'bluesky') {
         return OAuthConnectionController.redirect.url({
             platform: account.platform,
@@ -46,12 +55,14 @@ type Props = {
     accounts: Account[];
     capabilities: Capability[];
     canManage: boolean;
+    pageConnection?: string | null;
 };
 
 export default function ConnectedAccounts({
     accounts,
     capabilities,
     canManage,
+    pageConnection,
 }: Props) {
     const disabledPlatforms = new Set(
         capabilities.filter((c) => !c.enabled).map((c) => c.platform),
@@ -159,7 +170,26 @@ export default function ConnectedAccounts({
                     title="Connected accounts"
                     description="Workspace-owned social accounts shared by every member."
                 />
-                {canManage && <ConnectButtons capabilities={capabilities} />}
+                {canManage && (
+                    <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+                        {pageConnection && (
+                            <a
+                                className={buttonVariants({
+                                    variant: 'outline',
+                                })}
+                                href={OrganizationPageController.redirect.url()}
+                            >
+                                <PlatformGlyph
+                                    platform="linkedin"
+                                    size={16}
+                                    className="size-4"
+                                />
+                                {pageConnection}
+                            </a>
+                        )}
+                        <ConnectButtons capabilities={capabilities} />
+                    </div>
+                )}
             </div>
 
             {connectError && (

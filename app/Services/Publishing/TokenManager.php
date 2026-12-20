@@ -373,7 +373,20 @@ class TokenManager
             $endpoint = 'https://www.linkedin.com/oauth/v2/accessToken';
         }
 
-        $configKey = $account->platform->configKey();
+        if ($account->usesOrganizationClient() && blank($secret->refresh_token)) {
+            if ($account->token_expires_at?->isFuture()) {
+                return ['access_token' => $secret->access_token];
+            }
+            $account->forceFill([
+                'status' => ConnectedAccountStatus::NeedsAttention->value,
+                'refresh_failed_at' => Date::now(),
+                'refresh_failure_reason' => 'pages.reconnect',
+            ])->save();
+
+            throw new TokenRefreshException('pages.reconnect');
+        }
+
+        $configKey = $account->usesOrganizationClient() ? 'services.organization-pages' : $account->platform->configKey();
         $clientId = $account->platform === Platform::Bluesky
             ? (string) ($secret->session['client_id'] ?? route('oauth.bluesky.metadata'))
             : (string) config($configKey.'.client_id');
@@ -382,6 +395,13 @@ class TokenManager
         // Bound the token request so a hung endpoint cannot outlast the refresh
         // lock's lease and let a second worker race the single-use refresh token.
         $request = $this->http->asForm()->timeout(10)->connectTimeout(5);
+
+        if ($account->usesOrganizationClient()) {
+            if (blank($clientId) || blank($clientSecret) || $clientId === config('services.linkedin-openid.client_id')) {
+                throw new TransientTokenRefreshException('pages.provider');
+            }
+            $request->withoutRedirecting();
+        }
 
         $body = [
             'grant_type' => 'refresh_token',
@@ -446,6 +466,12 @@ class TokenManager
             // caller to back off rather than flip it to needs-attention or report an
             // error. (Uncaught, this would also abort the sweep's whole each() loop.)
             throw new TransientTokenRefreshException("Token refresh failed for account {$account->id}.", previous: $exception);
+        }
+
+        if ($account->usesOrganizationClient() && ! $response->failed()
+            && (! $response->successful() || ! is_string($response->json('access_token')) || blank($response->json('access_token'))
+                || (int) $response->json('expires_in') <= 0)) {
+            throw new TransientTokenRefreshException('pages.provider');
         }
 
         if ($response->failed()) {

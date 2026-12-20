@@ -17,6 +17,7 @@ export type Account = {
     x_subscription_label: string | null;
     x_subscription_checked_at: string | null;
     is_linkedin_page: boolean;
+    organization_client?: boolean;
     is_default: boolean;
     disabled: boolean;
     pds_url: string | null;

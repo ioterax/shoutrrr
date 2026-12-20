@@ -7,6 +7,7 @@ namespace App\Services\ConnectedAccounts;
 use App\Dto\ConnectedAccount\ConnectedAccountData;
 use App\Enums\ConnectedAccountStatus;
 use App\Events\ConnectedAccountConnected;
+use App\Exceptions\PageConnectionException;
 use App\Models\ConnectedAccount;
 use App\Models\ConnectedAccountSecret;
 use App\Models\User;
@@ -27,26 +28,31 @@ class AccountConnectionService
         }
 
         $account = DB::transaction(function () use ($data, $connectedBy, $workspaceId): ConnectedAccount {
-            $account = ConnectedAccount::withoutGlobalScopes()->updateOrCreate(
-                [
-                    'workspace_id' => $workspaceId,
-                    'platform' => $data->platform->value,
-                    'remote_account_id' => $data->remoteAccountId,
-                ],
-                [
-                    'handle' => $data->handle,
-                    'display_name' => $data->displayName,
-                    'avatar_url' => $data->avatarUrl,
-                    'auth_method' => $data->authMethod,
-                    'connected_by_user_id' => $connectedBy->id,
-                    'status' => ConnectedAccountStatus::Active->value,
-                    'capabilities' => $data->capabilities,
-                    'token_expires_at' => $data->tokenExpiresAt,
-                    'last_refreshed_at' => Date::now(),
-                    'refresh_failed_at' => null,
-                    'refresh_failure_reason' => null,
-                ],
-            );
+            $identity = [
+                'workspace_id' => $workspaceId,
+                'platform' => $data->platform->value,
+                'remote_account_id' => $data->remoteAccountId,
+            ];
+            $attributes = [
+                'handle' => $data->handle,
+                'display_name' => $data->displayName,
+                'avatar_url' => $data->avatarUrl,
+                'auth_method' => $data->authMethod,
+                'connected_by_user_id' => $connectedBy->id,
+                'status' => ConnectedAccountStatus::Active->value,
+                'capabilities' => $data->capabilities,
+                'token_expires_at' => $data->tokenExpiresAt,
+                'last_refreshed_at' => Date::now(),
+                'refresh_failed_at' => null,
+                'refresh_failure_reason' => null,
+            ];
+            $account = ConnectedAccount::withoutGlobalScopes()->lockForUpdate()->firstOrCreate($identity, $attributes);
+            if (! $account->wasRecentlyCreated) {
+                if ($account->usesOrganizationClient() !== (($data->capabilities['organization_client'] ?? false) === true)) {
+                    throw new PageConnectionException('conflict');
+                }
+                $account->fill($attributes)->save();
+            }
 
             ConnectedAccountSecret::updateOrCreate(
                 ['connected_account_id' => $account->id],
