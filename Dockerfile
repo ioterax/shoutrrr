@@ -1,41 +1,16 @@
 # syntax=docker/dockerfile:1.20
 
-ARG FRANKENPHP_BUILDER_IMAGE=dunglas/frankenphp@sha256:862bce4c7efe77337d8f8170a262b639e1787141ffe70ae0edd9ec6ef96c6a99
-ARG FRANKENPHP_RUNTIME_IMAGE=dunglas/frankenphp@sha256:214b541fe30aeed2717d54f74149b71b2bdb0089718f1fbb8b43bc170ab00939
+# FrankenPHP 1.14.2 with PHP 8.5 on Alpine, pinned to the multi-platform index.
+ARG FRANKENPHP_RUNTIME_IMAGE=dunglas/frankenphp@sha256:1bc06e68b544a4b195fc9ca41e5720637861ce44c8d47e2cd760d3f56a7ecb00
 ARG COMPOSER_IMAGE=composer@sha256:4d71c3c2109c61d5415544264b59ad4087e4c5b7244481723664138fd36d5040
 ARG BUN_IMAGE=oven/bun@sha256:5ff609364c049b54eb0ff560ec96319729a972078ef2c755d758f0c6ef89c2d6
 
-# Rebuild FrankenPHP 1.12.7 with the security-fixed transitive versions that
-# are not yet present in the upstream 1.12.7 binary. The final image scan
-# verifies the rebuilt Go dependency graph instead of relying on this intent.
-FROM ${FRANKENPHP_BUILDER_IMAGE} AS frankenphp-builder
-
-WORKDIR /go/src/app/caddy
-RUN go get github.com/getkin/kin-openapi@v0.144.0 \
-        golang.org/x/crypto@v0.55.0 \
-        google.golang.org/grpc@v1.83.2 \
-    && go mod tidy \
-    && go mod verify
-
-WORKDIR /go/src/app/caddy/frankenphp
-RUN GOBIN=/usr/local/bin \
-    ../../go.sh install \
-      -ldflags "-w -s -X 'github.com/caddyserver/caddy/v2.CustomVersion=FrankenPHP v1.12.7 PHP ${PHP_VERSION} Caddy' -X 'github.com/caddyserver/caddy/v2.CustomBinaryName=frankenphp' -X 'github.com/caddyserver/caddy/v2/modules/caddyhttp.ServerHeader=FrankenPHP Caddy'" \
-      -buildvcs=false \
-    && go version -m /usr/local/bin/frankenphp \
-      | grep -E 'github.com/getkin/kin-openapi[[:space:]]+v0\.144\.0([[:space:]]|$)' \
-    && go version -m /usr/local/bin/frankenphp \
-      | grep -E 'golang.org/x/crypto[[:space:]]+v0\.55\.0([[:space:]]|$)' \
-    && go version -m /usr/local/bin/frankenphp \
-      | grep -E 'google.golang.org/grpc[[:space:]]+v1\.83\.2([[:space:]]|$)'
-
 # Build the common production PHP runtime once. Build dependencies installed by
 # install-php-extensions are removed by that tool before this stage is copied.
-FROM ${FRANKENPHP_RUNTIME_IMAGE} AS php-runtime
+FROM ${FRANKENPHP_RUNTIME_IMAGE} AS php-base
 
 USER root
 ARG SECURITY_REFRESH=unversioned
-COPY --from=frankenphp-builder /usr/local/bin/frankenphp /usr/local/bin/frankenphp
 RUN test -n "$SECURITY_REFRESH" \
     && apk upgrade --no-cache \
     && apk add --no-cache \
@@ -52,6 +27,15 @@ RUN test -n "$SECURITY_REFRESH" \
     && php -m | grep -Fx pcntl \
     && php -m | grep -Fx pdo_pgsql \
     && php -m | grep -Fx redis
+
+FROM php-base AS security-packages
+RUN --mount=type=bind,source=docker/security-packages.sh,target=/tmp/security-packages.sh \
+    --mount=type=tmpfs,target=/home sh /tmp/security-packages.sh build
+
+FROM php-base AS php-runtime
+RUN --network=none --mount=from=security-packages,source=/fixes,target=/fixes \
+    --mount=type=bind,source=docker/security-packages.sh,target=/tmp/security-packages.sh \
+    sh /tmp/security-packages.sh install
 
 COPY --chmod=644 docker/php-production.ini /usr/local/etc/php/conf.d/zz-shoutrrr-production.ini
 

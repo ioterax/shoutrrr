@@ -34,6 +34,8 @@ function facebookOwnerActingIn(): array
 
 test('posting a stashed page selection creates a facebook connected account and secret', function () {
     facebookOwnerActingIn();
+    Http::preventStrayRequests();
+    Http::fake(['https://graph.facebook.com/*/PAGE1/conversations*' => Http::response(['data' => []])]);
 
     expect(Platform::launchedMetaGraphPlatforms())->toBe([Platform::Facebook, Platform::Instagram]);
 
