@@ -29,7 +29,7 @@ test('linkedin callback renders the page picker when organizations are administe
 
     Http::fake([
         'https://api.linkedin.com/rest/organizationAcls*' => Http::response([
-            'elements' => [['organizationTarget' => 'urn:li:organization:2414183']],
+            'elements' => [['organizationTarget' => 'urn:li:organization:2414183', 'role' => 'ADMINISTRATOR', 'state' => 'APPROVED']],
         ]),
         'https://api.linkedin.com/rest/organizations*' => Http::response([
             'results' => ['2414183' => ['id' => 2414183, 'localizedName' => 'Acme Inc', 'vanityName' => 'acme']],

@@ -70,7 +70,7 @@ class LinkedInOrganizationDiscovery
                 return [];
             }
 
-            if ($response->failed()) {
+            if (! $response->successful()) {
                 return $urns;
             }
 
@@ -78,10 +78,11 @@ class LinkedInOrganizationDiscovery
 
             foreach ($elements as $element) {
                 // Paginated responses use `organizationTarget`; non-paginated use `organization`.
-                $urn = (string) ($element['organizationTarget'] ?? $element['organization'] ?? '');
+                $urn = $element['organizationTarget'] ?? $element['organization'] ?? null;
 
-                if (($element['role'] ?? 'ADMINISTRATOR') === 'ADMINISTRATOR'
-                    && ($element['state'] ?? 'APPROVED') === 'APPROVED'
+                if (($element['role'] ?? null) === 'ADMINISTRATOR'
+                    && ($element['state'] ?? null) === 'APPROVED'
+                    && is_string($urn)
                     && preg_match('/^urn:li:organization:[1-9][0-9]*$/D', $urn)) {
                     $urns[] = $urn;
                 }
@@ -114,12 +115,13 @@ class LinkedInOrganizationDiscovery
                 ->withoutRedirecting()
                 ->withHeaders($this->headers())
                 ->acceptJson()
-                ->get(self::ORGANIZATIONS_URL, ['ids' => 'List('.implode(',', $ids).')']);
+                // Rest.li 2.0 requires literal list delimiters. All IDs were validated as digits.
+                ->get(self::ORGANIZATIONS_URL.'?ids=List('.implode(',', $ids).')');
         } catch (ConnectionException) {
             return [];
         }
 
-        if ($response->failed()) {
+        if (! $response->successful()) {
             return [];
         }
 

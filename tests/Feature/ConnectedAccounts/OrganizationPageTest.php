@@ -142,8 +142,10 @@ test('provider rejection, incomplete permissions and absent admin grants never c
     [['expires_in' => 0], null, 'provider'],
     [['scope' => 'rw_organization_admin'], null, 'denied'],
     [[], [], 'empty'],
-    [[], [['organization' => 'urn:li:organization:103', 'state' => 'PENDING']], 'empty'],
-    [[], [['organization' => 'urn:li:organization:104', 'role' => 'MEMBER']], 'empty'],
+    [[], [['organization' => 'urn:li:organization:103', 'state' => 'PENDING', 'role' => 'ADMINISTRATOR']], 'empty'],
+    [[], [['organization' => 'urn:li:organization:104', 'role' => 'MEMBER', 'state' => 'APPROVED']], 'empty'],
+    [[], [['organization' => 'urn:li:organization:103', 'role' => 'ADMINISTRATOR']], 'empty'],
+    [[], [['organization' => 'urn:li:organization:104', 'state' => 'APPROVED']], 'empty'],
 ]);
 
 test('picker rejects arbitrary, duplicate or unselected ids', function (array $ids) {
@@ -238,6 +240,8 @@ test('an authorization can select multiple administered pages with no personal a
     fakePageConsent();
     $this->post(route('accounts.pages.store'), ['nonce' => pagePicker(), 'pages' => ['103', '104']])
         ->assertSessionHas('success', __('pages.connected'));
+    Http::assertSent(fn (Request $request) => $request->url() === 'https://api.linkedin.com/rest/organizations?ids=List(103,104)'
+        && $request->hasHeader('X-Restli-Protocol-Version', '2.0.0'));
     expect(ConnectedAccount::count())->toBe(2)
         ->and(ConnectedAccount::all()->every(fn ($page) => $page->usesOrganizationClient()))->toBeTrue();
 });
@@ -251,8 +255,11 @@ test('admin access is checked again after the page picker', function () {
             'scope' => 'rw_organization_admin r_organization_social w_organization_social',
         ]),
         'https://api.linkedin.com/rest/organizationAcls*' => Http::sequence()
-            ->push(['elements' => [['organization' => 'urn:li:organization:103'], ['organization' => 'urn:li:organization:104']]])
-            ->push(['elements' => [['organization' => 'urn:li:organization:104']]]),
+            ->push(['elements' => [
+                ['organization' => 'urn:li:organization:103', 'role' => 'ADMINISTRATOR', 'state' => 'APPROVED'],
+                ['organization' => 'urn:li:organization:104', 'role' => 'ADMINISTRATOR', 'state' => 'APPROVED'],
+            ]])
+            ->push(['elements' => [['organization' => 'urn:li:organization:104', 'role' => 'ADMINISTRATOR', 'state' => 'APPROVED']]]),
         'https://api.linkedin.com/rest/organizations*' => Http::response([
             'results' => ['103' => ['id' => 103], '104' => ['id' => 104]],
         ]),
